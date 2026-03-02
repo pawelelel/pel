@@ -44,10 +44,24 @@ struct Integer* Negate(struct Integer* integer);
 
 struct Integer* Modulo(struct Integer* left, struct Integer* right);
 
-struct Integer* Remainder(struct Integer* left, struct Integer* right);
+struct Integer* Divide(struct Integer* left, struct Integer* right);
 
 struct Integer* Absolute(struct Integer* integer);
 
 int Compare(struct Integer* left, struct Integer* right);
+
+BOOL IsZero(struct Integer* integer);
+
+struct Integer * CreateZeroInteger(void);
+
+struct Integer * CreateOneInteger(void);
+
+struct Integer * CreateMinusOneInteger(void);
+
+void Normalize(struct Integer* integer);
+
+struct Integer* Clone(struct Integer* integer);
+
+struct Integer * FromString(struct Integer* integer, char* string);
 
 #endif //PCL_INTEGER_H

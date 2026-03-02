@@ -118,7 +118,7 @@ void DestroyInteger(struct Integer *integer) {
 }
 
 char * IntegerToString(struct Integer *integer, int base) {
-
+	// TODO implement
 }
 
 /**
@@ -144,26 +144,22 @@ struct Integer * SumAbs(struct Integer* left, struct Integer* right) {
 
 	unsigned char carry = 0;
 
-	for (int i = 0; i < integer->length; ++i) {
-		unsigned char l = left->digits[i];
-		unsigned char r = right->digits[i];
-		if (i >= left->length) {
-			l = 0;
-		}
-		if (i >= right->length) {
-			r = 0;
-		}
+	for (unsigned long long i = 0; i < integer->length; ++i) {
+		unsigned char l = (i < left->length) ? left->digits[i] : 0;
+		unsigned char r = (i < right->length) ? right->digits[i] : 0;
 
 		unsigned short sum = l + r + carry;
 		integer->digits[i] = sum;
 		sum >>= 8;
 		carry = sum;
 	}
+
 	if (carry != 0) {
 		integer->digits[integer->length] = carry;
+		integer->length++;
 	}
 	else {
-		void* ptr = realloc(integer->digits, integer->length);
+		void* ptr = realloc(integer->digits, sizeof(unsigned char) * integer->length);
 		if (ptr == NULL) {
 			free(integer->digits);
 			free(integer);
@@ -172,36 +168,232 @@ struct Integer * SumAbs(struct Integer* left, struct Integer* right) {
 		integer->digits = ptr;
 	}
 
-
+	Normalize(integer);
 	return integer;
 }
 
+/**
+ * Just a left - right without sign
+ *
+ * @param left first integer
+ * @param right second Integer
+ * @return new Integer which equals left - right
+ */
+struct Integer * SubAbs(struct Integer* left, struct Integer* right) {
+	struct Integer * integer = malloc(sizeof(struct Integer));
+	if (!integer) {
+		return NULL;
+	}
+	integer->sign = 1;
+	integer->length = left->length > right->length ? left->length : right->length;
+	integer->digits = malloc(sizeof(unsigned char) * (integer->length + 1));
+	if (!integer->digits) {
+		free(integer);
+		return NULL;
+	}
+
+	unsigned char borrow = 0;
+
+	for (unsigned long long i = 0; i < integer->length; ++i) {
+		unsigned char l = (i < left->length) ? left->digits[i] : 0;
+		unsigned char r = (i < right->length) ? right->digits[i] : 0;
+		unsigned short sub;
+
+		if (l < r + borrow) {
+			sub = (unsigned short)l + 256 - r - borrow;
+			borrow = 1;
+		} else {
+			sub = (unsigned short)l - r - borrow;
+			borrow = 0;
+		}
+
+		integer->digits[i] = sub & 0xFF;
+	}
+
+	if (borrow != 0) {
+		// error left < right
+		free(integer->digits);
+		free(integer);
+		return NULL;
+	}
+
+	Normalize(integer);
+	return integer;
+}
+
+/**
+ * Sums two Integers
+ *
+ * @param left first integer
+ * @param right second Integer
+ * @return new Integer which equals left + right
+ */
 struct Integer * Sum(struct Integer *left, struct Integer *right) {
 	if (!left || !right) {
 		return NULL;
 	}
 
-	return SumAbs(left, right);
+	if (left->sign == right->sign) {
+		struct Integer * result = SumAbs(left, right);
+		if (!result) {
+			return NULL;
+		}
+		result->sign = left->sign;
+		return result;
+	}
+
+	signed char leftSign = left->sign;
+	signed char rightSign = right->sign;
+	left->sign = right->sign = 1;
+	int cmp = Compare(left, right);
+	left->sign = leftSign;
+	right->sign = rightSign;
+	if (cmp == 0) {
+		struct Integer* result = malloc(sizeof(struct Integer));
+		result->sign = 1;
+		result->length = 1;
+		result->digits = malloc(1);
+		result->digits[0] = 0;
+		return result;
+	}
+
+	if (cmp > 0) {
+		struct Integer* result = SubAbs(left, right);
+		if (!result) {
+			return NULL;
+		}
+		result->sign = leftSign;
+		return result;
+	}
+
+	struct Integer* result = SubAbs(right, left);
+	if (!result) {
+		return NULL;
+	}
+	result->sign = rightSign;
+	return result;
 }
 
-struct Integer * Subtract(struct Integer *left, struct Integer *right) {
+/**
+ * Substracts two Integers
+ *
+ * @param left first integer
+ * @param right second Integer
+ * @return new Integer which equals left - right
+ */
+struct Integer* Subtract(struct Integer* left, struct Integer* right)
+{
+	if (!left || !right) {
+		return NULL;
+	}
+
+	if (left->sign != right->sign) {
+		struct Integer* result = SumAbs(left, right);
+		if (!result) {
+			return NULL;
+		}
+
+		result->sign = left->sign;
+		return result;
+	}
+
+	signed char leftSign = left->sign;
+	signed char rightSign = right->sign;
+	left->sign = right->sign = 1;
+	int cmp = Compare(left, right);
+	left->sign = leftSign;
+	right->sign = rightSign;
+
+	if (cmp == 0) {
+		return CreateZeroInteger();
+	}
+
+	struct Integer* result;
+
+	if (cmp > 0) {
+		result = SubAbs(left, right);
+		result->sign = left->sign;
+	} else {
+		result = SubAbs(right, left);
+		result->sign = -left->sign;
+	}
+
+	return result;
 }
 
 struct Integer * Multiply(struct Integer *left, struct Integer *right) {
+	if (!left || !right) {
+		return NULL;
+	}
+
+	if (IsZero(left) || IsZero(right)) {
+		return CreateZeroInteger();
+	}
+
+	struct Integer * result = malloc(sizeof(struct Integer));
+	if (!result) {
+		return NULL;
+	}
+	unsigned long long resultLength = left->length + right->length;
+	result->length = resultLength;
+	result->digits = malloc(sizeof(unsigned char) * resultLength);
+	if (!result->digits) {
+		free(result);
+		return NULL;
+	}
+	memset(result->digits, 0, resultLength * sizeof(unsigned char));
+
+	result->sign = left->sign * right->sign;
+
+	unsigned int carry = 0;
+	for (unsigned long long i = 0; i < left->length; ++i) {
+		carry = 0;
+		for (unsigned long long j = 0; j < right->length; ++j) {
+			unsigned short mul = result->digits[i+j] + left->digits[i] * right->digits[j] + carry;
+
+			result->digits[i+j] = mul & 0xFF;
+			carry = mul >> 8;
+		}
+
+		unsigned int sum = result->digits[i + right->length] + carry;
+
+		result->digits[i + right->length] = sum & 0xFF;
+
+		unsigned int carry2 = sum >> 8;
+		unsigned long long k = i + right->length + 1;
+
+		while (carry2 && k < result->length) {
+			unsigned int s = result->digits[k] + carry2;
+			result->digits[k] = s & 0xFF;
+			carry2 = s >> 8;
+			k++;
+		}
+	}
+
+	Normalize(result);
+
+	return result;
 }
 
 struct Integer * Power(struct Integer *left, struct Integer *right) {
+	// TODO implement
 }
 
 struct Integer * Negate(struct Integer *integer) {
+	if (IsZero(integer)) {
+		return integer;
+	}
+
 	integer->sign = integer->sign > 0 ? -1 : 1;
 	return integer;
 }
 
 struct Integer * Modulo(struct Integer *left, struct Integer *right) {
+	// TODO implement
 }
 
-struct Integer * Remainder(struct Integer *left, struct Integer *right) {
+struct Integer * Divide(struct Integer *left, struct Integer *right) {
+	// TODO implement
 }
 
 struct Integer * Absolute(struct Integer *integer) {
@@ -243,4 +435,96 @@ int Compare(struct Integer *left, struct Integer *right)
 	}
 
 	return 0;
+}
+
+BOOL IsZero(struct Integer *integer) {
+	if (!integer) {
+		return FALSE;
+	}
+	return integer->length == 1 && integer->digits[0] == 0;
+}
+
+struct Integer * CreateZeroInteger(void) {
+	struct Integer* integer = malloc(sizeof(struct Integer));
+	if (!integer) {
+		return NULL;
+	}
+	integer->sign = 1;
+	integer->length = 1;
+	integer->digits = malloc(1);
+	if (!integer->digits) {
+		free(integer);
+		return NULL;
+	}
+	integer->digits[0] = 0;
+	return integer;
+}
+
+struct Integer * CreateOneInteger(void) {
+	struct Integer* integer = malloc(sizeof(struct Integer));
+	if (!integer) {
+		return NULL;
+	}
+	integer->sign = 1;
+	integer->length = 1;
+	integer->digits = malloc(1);
+	if (!integer->digits) {
+		free(integer);
+		return NULL;
+	}
+	integer->digits[0] = 1;
+	return integer;
+}
+
+struct Integer * CreateMinusOneInteger(void) {
+	struct Integer* integer = malloc(sizeof(struct Integer));
+	if (!integer) {
+		return NULL;
+	}
+	integer->sign = -1;
+	integer->length = 1;
+	integer->digits = malloc(1);
+	if (!integer->digits) {
+		free(integer);
+		return NULL;
+	}
+	integer->digits[0] = 1;
+	return integer;
+}
+
+void Normalize(struct Integer *integer) {
+	if (!integer) {
+		return;
+	}
+
+	while (integer->length > 1 && integer->digits[integer->length - 1] == 0) {
+		integer->length--;
+	}
+
+	void* ptr = realloc(integer->digits, sizeof(unsigned char) * integer->length);
+	if (ptr == NULL) {
+		return;
+	}
+	integer->digits = ptr;
+}
+
+struct Integer * FromString(struct Integer *integer, char *string) {
+	// TODO implement
+}
+
+struct Integer * Clone(struct Integer *integer) {
+	struct Integer* clone = malloc(sizeof(struct Integer));
+	if (!clone) {
+		return NULL;
+	}
+
+	clone->sign = integer->sign;
+	clone->length = integer->length;
+	clone->digits = malloc(clone->length * sizeof(unsigned char));
+	if (!clone->digits) {
+		free(clone);
+		return NULL;
+	}
+	memcpy(clone->digits, integer->digits, clone->length * sizeof(unsigned char));
+	return clone;
 }
